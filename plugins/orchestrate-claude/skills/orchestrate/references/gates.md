@@ -76,7 +76,7 @@ You may reject the oracle's advice only with evidence: a file and line, or comma
 
 ## Who answered
 
-An agent's statement about its own model is not proof. After every run of the oracle, run the served-model helper from SKILL.md on the agent id, then follow this table. It applies to the oracle only, and the label goes in the report in the user's language:
+An agent's statement about its own model is not proof. After every run of the oracle, run the served-model helper from SKILL.md on the agent id, then follow this table. For an oracle run through the delegate helper, use the models on its last stderr line instead of the served-model helper. The table applies to the oracle only, and the label goes in the report in the user's language:
 
 | Result | Label | Then |
 | --- | --- | --- |
@@ -88,8 +88,10 @@ An agent's statement about its own model is not proof. After every run of the or
 - The substitute is a new instance, never the one that reviewed the diff, and gets the same packet.
 - The substitute's verdict is used and is never substituted again, although it is not Fable. Run the helper on it only to name its model in the report, beside the label and the reason.
 - A retry of a gate that a substitute answered resumes that substitute.
-- Never turn on or accept usage credits. That is the user's money and their decision.
+- Never turn on or accept usage credits or extra usage on the plan. That is the user's money and their decision. Console API credits that the owner set up through the delegate key are allowed: the owner chose them.
 - If the substitute cannot run either, stop before commit and ask the user.
+- When the delegate helper cannot run the oracle, first run `orchestrate:fable-oracle` on the plan with the same packet. Only if that cannot start either does the table above apply.
+- A delegated oracle sees the owner's CLAUDE.md, although its agent file omits it. Keep that in mind when the packet quotes project rules.
 
 ## Frozen diff
 

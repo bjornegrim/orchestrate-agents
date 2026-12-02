@@ -192,9 +192,311 @@ class ServedModelTests(TempCase):
         self.assertEqual((result.returncode, result.stdout), (2, ""))
 
 
+SCRUBBED = (
+    "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+    "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+    "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "CLAUDE_CODE_HOST_AUTH_ENV_VAR",
+)
+# What `claude auth status --json` printed with the helper in the isolated directory.
+HELPER_AUTH = {"loggedIn": True, "authMethod": "none", "apiProvider": "firstParty", "apiKeySource": "apiKeyHelper"}
+# The desktop app reports "none"; a plain terminal reports "api_key_helper".
+HELPER_METHODS = ("none", "api_key", "api_key_helper")
+KEY = "sk-ant-api03-stub-key-never-shown"
+
+
+class DelegateTests(TempCase):
+    """delegate.sh against a fake claude on PATH. No model calls."""
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.tmp / "home"
+        self.state = self.home / ".config" / "claude-delegate"
+        self.state.mkdir(parents=True)
+        (self.state / "key").write_text(KEY + "\n", encoding="utf-8")
+        user = self.home / ".claude"
+        user.mkdir()
+        (user / "settings.json").write_text(
+            json.dumps({"env": {"X": "1"}, "permissions": {"deny": ["Bash(rm:*)"]}}), encoding="utf-8")
+        (user / "CLAUDE.md").write_text("owner rules\n", encoding="utf-8")
+        self.stub = self.tmp / "stub"
+        self.stub.mkdir()
+        record = self.stub.as_posix()
+        (self.stub / "claude").write_text(
+            "#!/bin/sh\n"
+            f"cd '{record}'\n"
+            'if [ "$1" = auth ]; then env > auth-env; cat auth.json; exit; fi\n'
+            ": > called\n"
+            "printf '%s\\n' \"$@\" > argv\n"
+            "env > env\n"
+            "cat > stdin\n"
+            "cat events.jsonl 2>/dev/null\n",
+            encoding="utf-8", newline="\n",
+        )
+        os.chmod(self.stub / "claude", 0o755)
+        self.auth(HELPER_AUTH)
+        self.env = {**ENV, "HOME": str(self.home), "PATH": f"{self.stub}{os.pathsep}{ENV['PATH']}"}
+        for name in (*SCRUBBED, "CLAUDE_DELEGATE_MAX_USD", "CLAUDE_DELEGATE_KEY_FILE"):
+            self.env.pop(name, None)
+
+    def auth(self, status):
+        (self.stub / "auth.json").write_text(json.dumps(status), encoding="utf-8")
+
+    def events(self, *models, source="apiKeyHelper", **result):
+        rows = [{"type": "system", "subtype": "init", "session_id": "s-1", "apiKeySource": source}]
+        rows += [{"type": "assistant", "message": {"model": m, "content": []}} for m in models]
+        rows.append({"type": "result", "subtype": "success", "is_error": False, "result": "done",
+                     "session_id": "s-1", "total_cost_usd": 0.25, **result})
+        text = "\n".join(json.dumps(row) for row in rows) + "\n"
+        (self.stub / "events.jsonl").write_text(text, encoding="utf-8", newline="\n")
+
+    def delegate(self, *args, brief="the brief\n", **env):
+        (self.stub / "called").unlink(missing_ok=True)
+        return subprocess.run(
+            [SH, str(SCRIPTS / "delegate.sh"), *args], cwd=self.tmp, env={**self.env, **env},
+            input=brief, capture_output=True, text=True, encoding="utf-8",
+        )
+
+    def called(self):
+        return (self.stub / "called").exists()
+
+    def argv(self):
+        return (self.stub / "argv").read_text(encoding="utf-8").splitlines()
+
+    def option(self, name):
+        argv = self.argv()
+        return argv[argv.index(name) + 1] if name in argv else None
+
+    def stub_env(self):
+        rows = (self.stub / "env").read_text(encoding="utf-8").splitlines()
+        return dict(row.split("=", 1) for row in rows if "=" in row)
+
+    def last_line(self, result):
+        return result.stderr.strip().splitlines()[-1]
+
+    def test_ok_prints_result_and_ledger(self):
+        self.events("claude-opus-5-5", "<synthetic>", "claude-opus-5-5", "claude-haiku-4-5")
+        result = self.delegate("opus-specialist")
+        self.assertEqual((result.returncode, result.stdout), (0, "done\n"), result.stderr)
+        self.assertEqual(
+            self.last_line(result),
+            "delegate: exit=0 session=s-1 models=claude-opus-5-5,claude-haiku-4-5 cost=0.25",
+        )
+        rows = (self.state / "ledger.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(rows), 1)
+        row = json.loads(rows[0])
+        self.assertEqual(set(row), {"time", "role", "session_id", "models", "cost", "exit"})
+        self.assertEqual(
+            (row["role"], row["session_id"], row["models"], row["cost"], row["exit"]),
+            ("opus-specialist", "s-1", ["claude-opus-5-5", "claude-haiku-4-5"], 0.25, 0),
+        )
+        self.assertEqual((self.stub / "stdin").read_text(encoding="utf-8"), "the brief\n")
+
+    def test_arguments(self):
+        self.events("claude-opus-5-5")
+        self.delegate("opus-specialist")
+        self.assertEqual(self.option("--agent"), "orchestrate:opus-specialist")
+        # Shell commands go through auto mode's checks, never a blanket allow.
+        self.assertEqual(self.option("--allowedTools"), "Read,Grep,Glob,LSP,Edit,Write")
+        self.assertEqual(self.option("--permission-mode"), "auto")
+        self.assertEqual((self.option("--effort"), self.option("--max-turns")), ("high", "120"))
+        self.assertEqual(self.option("--output-format"), "stream-json")
+        self.assertIn("--verbose", self.argv())
+        self.assertIn("-p", self.argv())
+        plugin = self.option("--plugin-dir")
+        self.assertTrue(plugin.endswith("/plugins/orchestrate-claude"), plugin)
+        self.assertNotIn("--bare", self.argv())
+        self.assertIsNone(self.option("--max-budget-usd"), "no spending cap unless the owner sets one")
+        self.assertIsNone(self.option("--resume"))
+        config = self.stub_env()["CLAUDE_CONFIG_DIR"]
+        self.assertTrue(config.endswith("/.config/claude-delegate/orchestrate-home"), config)
+
+    def test_effort_and_turns_from_the_agent_file(self):
+        self.events("claude-opus-5-5")
+        for role, (_, effort, turns, _) in AGENTS.items():
+            if role == "sonnet-ui-tester":
+                continue
+            with self.subTest(role=role):
+                self.assertEqual(self.delegate(role).returncode, 0)
+                self.assertEqual(self.option("--agent"), f"orchestrate:{role}")
+                self.assertEqual((self.option("--effort"), self.option("--max-turns")), (effort, str(turns)))
+
+    def test_budget_and_resume_when_asked(self):
+        self.events("claude-opus-5-5")
+        self.delegate("opus-reviewer", "--resume", "0a1b-2c3d", CLAUDE_DELEGATE_MAX_USD="2.5")
+        self.assertEqual(self.option("--max-budget-usd"), "2.5")
+        self.assertEqual(self.option("--resume"), "0a1b-2c3d")
+        result = self.delegate("opus-reviewer", "--resume", "x;rm")
+        self.assertEqual(result.returncode, 2)
+        self.assertFalse(self.called())
+
+    def test_auth_env_scrubbed_and_key_hidden(self):
+        self.events("claude-opus-5-5")
+        result = self.delegate("haiku-scout", **{name: "inherited" for name in SCRUBBED})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        env = self.stub_env()
+        auth_env = (self.stub / "auth-env").read_text(encoding="utf-8")
+        for name in SCRUBBED:
+            self.assertNotIn(name, env)
+            self.assertNotIn(f"{name}=", auth_env)
+        for path in ("argv", "env", "stdin", "auth-env"):
+            self.assertNotIn(KEY, (self.stub / path).read_text(encoding="utf-8"), path)
+        self.assertNotIn(KEY, result.stdout + result.stderr)
+        self.assertNotIn(KEY, (self.state / "ledger.jsonl").read_text(encoding="utf-8"))
+
+    def test_isolated_config(self):
+        self.events("claude-opus-5-5")
+        self.delegate("haiku-scout")
+        home = self.state / "orchestrate-home"
+        settings = json.loads((home / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(settings), {"apiKeyHelper", "permissions"})
+        self.assertEqual(settings["permissions"], {"deny": ["Bash(rm:*)"]})
+        self.assertNotIn(KEY, settings["apiKeyHelper"])
+        # Claude Code reads the real ~/.claude/CLAUDE.md, so a copy would only mislead.
+        self.assertFalse((home / "CLAUDE.md").exists())
+        self.assertFalse((home / ".credentials.json").exists())
+        helper = subprocess.run([SH, "-c", settings["apiKeyHelper"]], env=ENV, capture_output=True, text=True)
+        self.assertEqual(helper.stdout, KEY, helper.stderr)
+        # An unchanged file is not rewritten, so parallel runs never see it half written.
+        before = (home / "settings.json").stat().st_mtime_ns
+        os.utime(home / "settings.json", ns=(before - 10**9, before - 10**9))
+        self.delegate("haiku-scout")
+        self.assertEqual((home / "settings.json").stat().st_mtime_ns, before - 10**9)
+
+    def test_key_file_override(self):
+        other = self.tmp / "other key"
+        other.write_text("sk-other\n", encoding="utf-8")
+        (self.state / "key").unlink()
+        self.events("claude-opus-5-5")
+        result = self.delegate("haiku-scout", CLAUDE_DELEGATE_KEY_FILE=str(other))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        helper = json.loads((self.state / "orchestrate-home" / "settings.json").read_text(encoding="utf-8"))["apiKeyHelper"]
+        self.assertEqual(subprocess.run([SH, "-c", helper], env=ENV, capture_output=True, text=True).stdout, "sk-other")
+
+    def test_not_configured(self):
+        result = self.delegate("sonnet-ui-tester")
+        self.assertEqual(result.returncode, 3)
+        self.assertFalse(self.called())
+        (self.state / "key").unlink()
+        for args in (["opus-reviewer"], ["--check"]):
+            result = self.delegate(*args)
+            self.assertEqual(result.returncode, 3, args)
+            self.assertFalse(self.called())
+        self.assertEqual(self.delegate("no-such-role").returncode, 2)
+
+    def test_check(self):
+        self.assertEqual(self.delegate("--check").returncode, 0)
+        self.assertEqual(self.delegate("--check", "sonnet-worker").returncode, 0)
+        self.assertEqual(self.delegate("--check", "sonnet-ui-tester").returncode, 3)
+        self.assertFalse(self.called())
+        self.assertFalse((self.state / "ledger.jsonl").exists())
+
+    def test_failures(self):
+        cases = [
+            (4, dict(is_error=True, result="Credit balance is too low")),
+            (4, dict(is_error=True, result="API Error: 400 Your credit balance is too low to access the Anthropic API.")),
+            (4, dict(is_error=True, result="API Error: 400 You have reached your specified API usage limits.")),
+            (5, dict(is_error=True, result="Invalid API key · Fix external API key", api_error_status=401)),
+            (5, dict(is_error=True, result="API Error: 403 permission_error", api_error_status=None)),
+            (6, dict(is_error=True, result="API Error: 529 overloaded_error", api_error_status=529)),
+            (6, dict(is_error=True, result="Not logged in · Please run /login")),
+            (7, dict(is_error=True, subtype="error_max_turns", result="")),
+            (8, dict(is_error=True, subtype="error_max_budget_usd", result="")),
+        ]
+        for code, result in cases:
+            with self.subTest(result=result):
+                (self.state / "exhausted").unlink(missing_ok=True)
+                self.events("claude-opus-5-5", **result)
+                run = self.delegate("sonnet-worker")
+                self.assertEqual(run.returncode, code, run.stderr)
+                self.assertEqual(run.stdout, "")
+                self.assertTrue(self.last_line(run).startswith(f"delegate: exit={code} session=s-1 "), run.stderr)
+                self.assertEqual((self.state / "exhausted").exists(), code == 4)
+
+    def test_no_result(self):
+        result = self.delegate("sonnet-worker")
+        self.assertEqual(result.returncode, 6)
+        self.assertEqual(self.last_line(result), "delegate: exit=6 session= models= cost=0")
+
+    def test_helper_auth_methods_run(self):
+        self.events("claude-opus-5-5")
+        for method in HELPER_METHODS:
+            with self.subTest(method=method):
+                self.auth({**HELPER_AUTH, "authMethod": method})
+                self.assertEqual(self.delegate("--check").returncode, 0)
+                result = self.delegate("sonnet-worker")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(self.called())
+
+    def test_budget_stop_is_not_a_turn_limit(self):
+        # Exit 7 is resumed; a resumed budget stop would make the per-run cap meaningless.
+        self.events("claude-opus-5-5", is_error=True, subtype="error_max_budget_usd", result="")
+        result = self.delegate("sonnet-worker", CLAUDE_DELEGATE_MAX_USD="1")
+        self.assertEqual(result.returncode, 8)
+        self.assertTrue(self.last_line(result).startswith("delegate: exit=8 session=s-1 "))
+        self.assertFalse((self.state / "exhausted").exists())
+        self.events("claude-opus-5-5", is_error=True, subtype="error_max_turns", result="")
+        self.assertEqual(self.delegate("sonnet-worker").returncode, 7)
+
+    def test_login_would_win(self):
+        # The init event reports apiKeyHelper even when an OAuth login is used, so only auth status counts.
+        self.events("claude-opus-5-5")
+        for status in (
+            {**HELPER_AUTH, "authMethod": "oauth_token"},
+            {**HELPER_AUTH, "authMethod": "claude.ai"},
+            {**HELPER_AUTH, "apiKeySource": "ANTHROPIC_API_KEY", "authMethod": "api_key"},
+            {**HELPER_AUTH, "loggedIn": False},
+            {},
+        ):
+            with self.subTest(status=status):
+                self.auth(status)
+                for args in (["sonnet-worker"], ["--check"]):
+                    result = self.delegate(*args)
+                    self.assertEqual(result.returncode, 3, result.stderr)
+                    self.assertFalse(self.called())
+                    self.assertNotIn("delegate: exit=", result.stderr)
+        self.assertFalse((self.state / "ledger.jsonl").exists())
+
+    def test_exit_line_only_when_claude_ran(self):
+        # The orchestrator treats a writer's tree as half finished only after a run that started.
+        self.events("claude-opus-5-5", is_error=True, subtype="error_max_turns", result="")
+        ran = self.delegate("sonnet-worker")
+        self.assertEqual(ran.returncode, 7)
+        self.assertTrue(self.last_line(ran).startswith("delegate: exit=7 "))
+        (self.state / "exhausted").write_text("x\n", encoding="utf-8")
+        for args in (["sonnet-worker"], ["--check"]):
+            skipped = self.delegate(*args)
+            self.assertEqual(skipped.returncode, 4)
+            self.assertNotIn("delegate: exit=", skipped.stderr)
+        self.assertFalse(self.called())
+
+    def test_credit_text_in_a_success_sets_no_marker(self):
+        self.events("claude-opus-5-5", result="The log says: Your credit balance is too low. Billing fixed.")
+        result = self.delegate("opus-reviewer")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.state / "exhausted").exists())
+
+    def test_fresh_marker_skips_the_api(self):
+        self.events("claude-opus-5-5", is_error=True, result="Credit balance is too low")
+        self.assertEqual(self.delegate("opus-reviewer").returncode, 4)
+        self.events("claude-opus-5-5")
+        result = self.delegate("opus-reviewer")
+        self.assertEqual(result.returncode, 4)
+        self.assertFalse(self.called())
+        self.assertEqual(self.delegate("--check").returncode, 4)
+        now = (self.state / "exhausted").stat().st_mtime
+        os.utime(self.state / "exhausted", (now - 11 * 3600, now - 11 * 3600))
+        self.assertEqual(self.delegate("opus-reviewer").returncode, 4)
+        self.assertFalse(self.called())
+        old = now - 13 * 3600
+        os.utime(self.state / "exhausted", (old, old))
+        self.assertEqual(self.delegate("opus-reviewer").returncode, 0)
+        self.assertTrue(self.called())
+
+
 class CheckoutTests(unittest.TestCase):
     def test_lf(self):
-        for name in ("snapshot.sh", "served-model.sh"):
+        for name in ("snapshot.sh", "served-model.sh", "delegate.sh"):
             path = SCRIPTS / name
             self.assertTrue(path.exists(), name)
             self.assertNotIn(b"\r\n", path.read_bytes(), name)
@@ -265,7 +567,10 @@ class SkillTests(unittest.TestCase):
 
     def test_skill_paths(self):
         paths = set(re.findall(r"\$\{CLAUDE_SKILL_DIR\}/([\w./-]+\.(?:md|sh))", self.text()))
-        expected = {"references/briefs.md", "references/gates.md", "scripts/snapshot.sh", "scripts/served-model.sh"}
+        expected = {
+            "references/briefs.md", "references/gates.md",
+            "scripts/snapshot.sh", "scripts/served-model.sh", "scripts/delegate.sh",
+        }
         self.assertEqual(paths, expected)
         for path in paths:
             self.assertTrue((SKILL / path).is_file(), path)
@@ -297,7 +602,7 @@ class PackageTests(unittest.TestCase):
         def version(path):
             return json.loads((ROOT / "plugins" / path).read_text(encoding="utf-8"))["version"]
 
-        self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.0.1")
+        self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.1.0")
         self.assertEqual(version("orchestrate-codex/.codex-plugin/plugin.json"), "1.1.1")
 
     def test_codex_profile(self):

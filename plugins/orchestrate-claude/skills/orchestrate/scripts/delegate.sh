@@ -1,0 +1,142 @@
+#!/bin/sh
+# Usage: sh delegate.sh <role> [--resume <session-id>] < brief
+#        sh delegate.sh --check [role]
+# Runs an orchestrate role on the owner's Anthropic Console API key, never on the Claude login.
+# The key is read from a file by an apiKeyHelper, so it is never in env or argv.
+# A last stderr line starting "delegate: exit=" means claude ran; without it, nothing started.
+# Exit: 0 ok (stdout is the result), 2 usage, 3 not configured or role refused,
+#       4 credits exhausted, 5 key rejected, 6 other failure, 7 turn limit,
+#       8 per-run cap (CLAUDE_DELEGATE_MAX_USD) reached.
+set -u
+
+dir="$HOME/.config/claude-delegate"
+key=${CLAUDE_DELEGATE_KEY_FILE:-"$dir/key"}
+home="$dir/orchestrate-home"
+marker="$dir/exhausted"
+plugin=$(cd "$(dirname "$0")/../../.." && pwd) || exit 6
+
+usage() { echo "usage: delegate.sh <role> [--resume <session-id>] < brief | delegate.sh --check [role]" >&2; exit 2; }
+
+check=; role=; resume=
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --check) check=1 ;;
+    --resume) [ "$#" -ge 2 ] || usage; resume=$2; shift ;;
+    -*) usage ;;
+    *) [ -z "$role" ] || usage; role=$1 ;;
+  esac
+  shift
+done
+case "$resume" in *[!A-Za-z0-9-]*) usage ;; esac
+[ -n "$role" ] || [ -n "$check" ] || usage
+
+if [ -n "$role" ]; then
+  case "$role" in '' | *[!a-z-]*) usage ;; esac
+  agent="$plugin/agents/$role.md"
+  [ -f "$agent" ] || { echo "delegate: unknown role $role" >&2; exit 2; }
+  # The UI tester needs MCP browser tools, which the isolated config does not have.
+  [ "$role" != sonnet-ui-tester ] || { echo "delegate: $role runs as a normal agent" >&2; exit 3; }
+fi
+[ -s "$key" ] || { echo "delegate: no key file" >&2; exit 3; }
+command -v claude >/dev/null 2>&1 && command -v node >/dev/null 2>&1 ||
+  { echo "delegate: claude or node not found" >&2; exit 3; }
+if [ -n "$(find "$marker" -mmin -720 2>/dev/null)" ]; then
+  echo "delegate: credits marked exhausted less than 12 h ago ($marker)" >&2
+  exit 4
+fi
+
+tmp=$(mktemp -d) || exit 6
+trap 'rm -rf "$tmp"' EXIT
+
+# Write a file only when its content changed, by rename, because parallel runs share it.
+put() {
+  cmp -s "$1" "$2" 2>/dev/null && return 0
+  part=$(mktemp "$2.XXXXXX") && cat "$1" > "$part" && mv -f "$part" "$2" && return 0
+  rm -f "$part"
+  cmp -s "$1" "$2"
+}
+
+mkdir -p "$home" || exit 6
+node -e '
+  const fs = require("fs"), path = require("path");
+  const [out, key, user] = process.argv.slice(1);
+  const file = path.resolve(key).replace(/\\/g, "/");
+  // shortcut: the helper shell is unknown, so the path sits in double quotes; a path with " $ or ` breaks it.
+  const settings = { apiKeyHelper: `node -e "process.stdout.write(require(\x27fs\x27).readFileSync(process.argv[1], \x27utf8\x27).trim())" "${file}"` };
+  try {
+    const permissions = JSON.parse(fs.readFileSync(user, "utf8")).permissions;
+    if (permissions) settings.permissions = permissions;
+  } catch {}
+  fs.writeFileSync(out, JSON.stringify(settings, null, 2) + "\n");
+' "$tmp/settings.json" "$key" "$HOME/.claude/settings.json" || exit 6
+put "$tmp/settings.json" "$home/settings.json" || exit 6
+
+# Run claude without any inherited route to a Claude login or another provider.
+isolated() (
+  unset CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR ANTHROPIC_AUTH_TOKEN \
+    ANTHROPIC_API_KEY ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX \
+    CLAUDE_CODE_USE_FOUNDRY CLAUDE_CODE_REMOTE CLAUDE_SECURESTORAGE_CONFIG_DIR \
+    CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST CLAUDE_CODE_HOST_AUTH_ENV_VAR
+  CLAUDE_CONFIG_DIR="$home" exec claude "$@"
+)
+
+# The init event names the configured key even when a login wins, so ask auth status first.
+isolated auth status --json < /dev/null 2>/dev/null | node -e '
+  let text = "";
+  process.stdin.on("data", d => text += d).on("end", () => {
+    let auth = {};
+    try { auth = JSON.parse(text); } catch {}
+    if (auth.loggedIn && ["none", "api_key", "api_key_helper"].includes(auth.authMethod) && auth.apiKeySource === "apiKeyHelper") process.exit(0);
+    process.stderr.write(`delegate: auth would use ${auth.authMethod}/${auth.apiKeySource}, not the delegate key\n`);
+    process.exit(3);
+  });
+' || exit 3
+[ -z "$check" ] || exit 0
+
+meta() { sed -n "2,/^---/s/^$1:[[:space:]]*//p" "$agent" | tr -d ' \r'; }
+# Shell commands are left to auto mode, which checks each one, instead of a blanket allow.
+tools=$(meta tools | tr ',' '\n' | grep -vxE 'Bash|PowerShell' | paste -sd, -)
+set -- -p --plugin-dir "$plugin" --agent "orchestrate:$role" --output-format stream-json --verbose \
+  --permission-mode auto --allowedTools "$tools"
+effort=$(meta effort); turns=$(meta maxTurns)
+[ -z "$effort" ] || set -- "$@" --effort "$effort"
+[ -z "$turns" ] || set -- "$@" --max-turns "$turns"
+[ -z "${CLAUDE_DELEGATE_MAX_USD:-}" ] || set -- "$@" --max-budget-usd "$CLAUDE_DELEGATE_MAX_USD"
+[ -z "$resume" ] || set -- "$@" --resume "$resume"
+
+isolated "$@" > "$tmp/out.jsonl"
+
+node -e '
+  const fs = require("fs");
+  const [out, role, marker, ledger] = process.argv.slice(1);
+  let init = {}, result = null;
+  const models = new Set();
+  for (const line of fs.readFileSync(out, "utf8").split("\n")) {
+    let event;
+    try { event = JSON.parse(line); } catch { continue; }
+    if (event.type === "system" && event.subtype === "init") init = event;
+    if (event.type === "assistant" && event.message && event.message.model) models.add(event.message.model);
+    if (event.type === "result") result = event;
+  }
+  models.delete("<synthetic>");
+  const text = result ? String(result.result ?? "") : "";
+  const detail = result ? [text, ...(result.errors || [])].join("\n") : "";
+  let code = 6;
+  if (!result) code = 6;
+  else if (/budget/.test(result.subtype || "")) code = 8;
+  else if (/max_turns/.test(result.subtype || "")) code = 7;
+  else if (!result.is_error) code = 0;
+  else if (/credit balance|purchase credits|billing|insufficient (credits|funds)|usage limits/i.test(detail)) code = 4;
+  else if ([401, 403].includes(result.api_error_status) || /\b40[13]\b|authentication_error|permission_error|invalid x-api-key/i.test(detail)) code = 5;
+  if (code === 4) fs.writeFileSync(marker, new Date().toISOString() + "\n");
+  if (code === 0) process.stdout.write(text + "\n");
+  else if (detail) process.stderr.write(detail + "\n");
+  const session = (result && result.session_id) || init.session_id || "";
+  const cost = result && typeof result.total_cost_usd === "number" ? result.total_cost_usd : 0;
+  const list = [...models];
+  fs.appendFileSync(ledger, JSON.stringify({ time: new Date().toISOString(), role, session_id: session, models: list, cost, exit: code }) + "\n");
+  process.stderr.write(`delegate: exit=${code} session=${session} models=${list.join(",")} cost=${cost}\n`);
+  process.exit(code);
+' "$tmp/out.jsonl" "$role" "$marker" "$dir/ledger.jsonl"
+code=$?
+case "$code" in 0 | 4 | 5 | 6 | 7 | 8) exit "$code" ;; *) exit 6 ;; esac

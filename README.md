@@ -4,7 +4,7 @@ One entry point for coding work. A strong main session works out what you want, 
 
 There are two editions:
 
-- **Claude Code (2.0)** is built for Claude Max: seven agents and three Fable gates.
+- **Claude Code (2.1)** is built for Claude Max: seven agents and three Fable gates.
 - **Codex (1.1)** is lean, for the smaller plans: three agents and no gates.
 
 ## Claude Code
@@ -13,7 +13,7 @@ There are two editions:
 
 - A plan that includes Fable, such as Max. Fable can take up to 50 % of the weekly limit and drains it faster than other models. On a plan where Fable bills to usage credits, the skill does not accept credits for you: if the oracle cannot run, a deep Opus reviewer takes the gate and the report says so. If you have already turned credits on, gate calls are billed to them.
 - Claude Code 2.1.321 or later, for Fable 5.2.
-- Git, and on Windows Git Bash, for the two helper scripts.
+- Git, and on Windows Git Bash, for the helper scripts. Node.js as well, if you use credits first.
 - A main session on **Opus at high effort or above**. Choose it in the model picker, or run `/model opus` and then `/effort high`. Below that the skill warns and continues.
 
 If `claude auth status` still shows your old plan after an upgrade, run `claude auth login`. Restarting is not enough.
@@ -26,6 +26,22 @@ claude plugin install orchestrate@orchestrate-agents
 ```
 
 Start a new session. Run `/orchestrate:orchestrate`, or say "orchestrate: ...". It then stays in charge for the rest of the session: just write your next request, large or small.
+
+### Credits first (optional)
+
+If you have Anthropic Console API credits, the orchestrator runs its agents on them first and uses your plan only when they are missing, used up or rejected. The UI tester always runs on the plan, because it needs your browser tools.
+
+Each run goes through `scripts/delegate.sh` in the skill. It starts `claude -p` with its own config directory, `~/.config/claude-delegate/orchestrate-home`, which holds no Claude login, and removes inherited login and provider variables. Before each run it asks `claude auth status` in that setup and refuses to start unless the key helper is what will authenticate, so a run is billed to the key and never to your plan. The key is read from a file by an `apiKeyHelper` and is never put in the environment or on a command line. The `permissions` from `~/.claude/settings.json` are copied in, and Claude Code still reads your own `~/.claude/CLAUDE.md`. Your plugins, hooks and MCP servers are not loaded.
+
+Delegated runs use auto permission mode: file edits are accepted, and each shell command is checked by Claude Code's auto-mode classifier instead of being asked about. Each role runs with the effort and turn limit from its agent file.
+
+Setup:
+
+1. Create a key in the Anthropic Console.
+2. Save it, alone, in `~/.config/claude-delegate/key`, readable only by you (`chmod 600` where that applies). Or point `CLAUDE_DELEGATE_KEY_FILE` at another file.
+3. Check it: `sh <plugin>/skills/orchestrate/scripts/delegate.sh --check` prints nothing and exits 0 when ready.
+
+There is no spending cap: runs continue until the credits are used up. To set one per run, set `CLAUDE_DELEGATE_MAX_USD`. A run that reaches it stops and is not resumed: the job continues on the plan, and the orchestrator tells you. When the API says the credit balance is too low or a Console spend limit is reached, the helper writes `~/.config/claude-delegate/exhausted`, and the orchestrator uses the plan for the next 12 hours. Delete that file after you top up. Every run adds a line with role, models and cost to `~/.config/claude-delegate/ledger.jsonl`. Without a key file nothing changes.
 
 ### Three lanes
 
@@ -144,7 +160,7 @@ A custom agent inherits the parent's sandbox, approvals and MCP servers. The rev
 
 ## Tests
 
-The tests make no model calls. They need Python 3.12 or later, PyYAML and Git.
+The tests make no model calls. They need Python 3.12 or later, PyYAML, Git and Node.js.
 
 ```sh
 python -m unittest discover -s tests
