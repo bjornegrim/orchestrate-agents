@@ -197,6 +197,9 @@ SCRUBBED = (
     "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
     "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_SECURESTORAGE_CONFIG_DIR",
     "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", "CLAUDE_CODE_HOST_AUTH_ENV_VAR",
+    # Set by the desktop app; the entrypoint made the API refuse the key as out of credit.
+    "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_ACCOUNT_UUID", "CLAUDE_CODE_ORGANIZATION_UUID",
+    "CLAUDE_CODE_SIMPLE", "ANTHROPIC_MODEL",
 )
 # What `claude auth status --json` printed with the helper in the isolated directory.
 HELPER_AUTH = {"loggedIn": True, "authMethod": "none", "apiProvider": "firstParty", "apiKeySource": "apiKeyHelper"}
@@ -332,9 +335,11 @@ class DelegateTests(TempCase):
 
     def test_auth_env_scrubbed_and_key_hidden(self):
         self.events("claude-opus-5-5")
-        result = self.delegate("haiku-scout", **{name: "inherited" for name in SCRUBBED})
+        result = self.delegate("haiku-scout", CLAUDE_CODE_GIT_BASH_PATH="C:/Git/bin/bash.exe",
+                               **{name: "inherited" for name in SCRUBBED})
         self.assertEqual(result.returncode, 0, result.stderr)
         env = self.stub_env()
+        self.assertIn("CLAUDE_CODE_GIT_BASH_PATH", env)
         auth_env = (self.stub / "auth-env").read_text(encoding="utf-8")
         for name in SCRUBBED:
             self.assertNotIn(name, env)
@@ -602,7 +607,7 @@ class PackageTests(unittest.TestCase):
         def version(path):
             return json.loads((ROOT / "plugins" / path).read_text(encoding="utf-8"))["version"]
 
-        self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.1.0")
+        self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.1.1")
         self.assertEqual(version("orchestrate-codex/.codex-plugin/plugin.json"), "1.1.1")
 
     def test_codex_profile(self):

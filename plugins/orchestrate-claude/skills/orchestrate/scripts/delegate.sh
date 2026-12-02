@@ -72,11 +72,13 @@ node -e '
 put "$tmp/settings.json" "$home/settings.json" || exit 6
 
 # Run claude without any inherited route to a Claude login or another provider.
+# Every CLAUDE_* and ANTHROPIC_* variable goes, not only the auth ones: the desktop app
+# sets about thirty, and CLAUDE_CODE_ENTRYPOINT=claude-desktop alone makes the API refuse
+# a Console key with "credit balance is too low". Git Bash's path is kept for Windows.
 isolated() (
-  unset CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR ANTHROPIC_AUTH_TOKEN \
-    ANTHROPIC_API_KEY ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX \
-    CLAUDE_CODE_USE_FOUNDRY CLAUDE_CODE_REMOTE CLAUDE_SECURESTORAGE_CONFIG_DIR \
-    CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST CLAUDE_CODE_HOST_AUTH_ENV_VAR
+  for name in $(env | sed -n -e 's/^\(CLAUDE_[A-Za-z0-9_]*\)=.*/\1/p' -e 's/^\(ANTHROPIC_[A-Za-z0-9_]*\)=.*/\1/p'); do
+    case $name in CLAUDE_CODE_GIT_BASH_PATH) ;; *) unset "$name" ;; esac
+  done
   CLAUDE_CONFIG_DIR="$home" exec claude "$@"
 )
 
