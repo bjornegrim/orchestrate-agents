@@ -4,6 +4,7 @@ description: "Orchestrate UI tester on Sonnet. Use when the orchestrate skill ne
 model: sonnet
 effort: medium
 maxTurns: 120
+color: pink
 tools: Read, Grep, Glob, LSP, Bash, ToolSearch, mcp__obscura__*, mcp__plugin_playwright_playwright__*
 ---
 

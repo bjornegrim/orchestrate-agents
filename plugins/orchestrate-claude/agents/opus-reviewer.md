@@ -4,6 +4,7 @@ description: "Orchestrate reviewer on Opus. Use when the orchestrate skill needs
 model: opus
 effort: high
 maxTurns: 80
+color: blue
 tools: Read, Grep, Glob, LSP, Bash, PowerShell
 ---
 

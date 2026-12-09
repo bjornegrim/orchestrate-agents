@@ -324,6 +324,52 @@ class DelegateTests(TempCase):
                 self.assertEqual(self.option("--agent"), f"orchestrate:{role}")
                 self.assertEqual((self.option("--effort"), self.option("--max-turns")), (effort, str(turns)))
 
+    def test_enabled_language_servers_load(self):
+        user = self.home / ".claude"
+        cache = self.tmp / "cache"
+        plugins = {}
+        names = ("dot-lsp", "manifest-lsp", "off-lsp", "no-lsp", "project-lsp", "hooks-lsp", "mcp-lsp")
+        for name in names:
+            folder = cache / name
+            (folder / ".claude-plugin").mkdir(parents=True)
+            manifest = {"name": name}
+            if name == "manifest-lsp":
+                manifest["lspServers"] = {"ts": {"command": "x"}}
+            if name == "mcp-lsp":
+                manifest["mcpServers"] = {"s": {"command": "x"}}
+            (folder / ".claude-plugin" / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+            if name not in ("manifest-lsp", "no-lsp"):
+                (folder / ".lsp.json").write_text("{}", encoding="utf-8")
+            if name == "hooks-lsp":
+                (folder / "hooks").mkdir()
+            scope = "project" if name == "project-lsp" else "user"
+            plugins[f"{name}@m"] = [{"scope": scope, "installPath": str(folder)}]
+        # Malformed entries are skipped, not fatal.
+        plugins["null-entry@m"] = [None]
+        plugins["object-entry@m"] = {"scope": "user"}
+        (user / "plugins").mkdir()
+        (user / "plugins" / "installed_plugins.json").write_text(
+            json.dumps({"version": 2, "plugins": plugins}), encoding="utf-8")
+        enabled = {f"{name}@m": name != "off-lsp" for name in names}
+        enabled.update({"null-entry@m": True, "object-entry@m": True})
+        (user / "settings.json").write_text(json.dumps({"enabledPlugins": enabled}), encoding="utf-8")
+        self.events("claude-haiku-5-5")
+        self.assertEqual(self.delegate("haiku-scout").returncode, 0)
+        argv = self.argv()
+        dirs = [argv[i + 1] for i, arg in enumerate(argv) if arg == "--plugin-dir"]
+        self.assertTrue(dirs[0].endswith("/plugins/orchestrate-claude"), dirs)
+        self.assertEqual(dirs[1:], [(cache / "dot-lsp").as_posix(), (cache / "manifest-lsp").as_posix()])
+        settings = json.loads((self.state / "orchestrate-home" / "settings.json").read_text(encoding="utf-8"))
+        self.assertNotIn("enabledPlugins", settings)
+
+    def test_no_registry_adds_no_plugins(self):
+        self.events("claude-haiku-5-5")
+        self.assertEqual(self.delegate("haiku-scout").returncode, 0)
+        self.assertEqual(self.argv().count("--plugin-dir"), 1)
+        (self.home / ".claude" / "settings.json").write_text("null", encoding="utf-8")
+        self.assertEqual(self.delegate("haiku-scout").returncode, 0)
+        self.assertEqual(self.argv().count("--plugin-dir"), 1)
+
     def test_budget_and_resume_when_asked(self):
         self.events("claude-opus-5-5")
         self.delegate("opus-reviewer", "--resume", "0a1b-2c3d", CLAUDE_DELEGATE_MAX_USD="2.5")
@@ -607,7 +653,7 @@ class PackageTests(unittest.TestCase):
         def version(path):
             return json.loads((ROOT / "plugins" / path).read_text(encoding="utf-8"))["version"]
 
-        self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.1.1")
+        self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.1.2")
         self.assertEqual(version("orchestrate-codex/.codex-plugin/plugin.json"), "1.1.1")
 
     def test_codex_profile(self):

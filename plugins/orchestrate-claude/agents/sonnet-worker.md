@@ -4,6 +4,7 @@ description: "Orchestrate worker on Sonnet. Use when the orchestrate skill assig
 model: sonnet
 effort: medium
 maxTurns: 80
+color: green
 tools: Read, Grep, Glob, LSP, Edit, Write, Bash, PowerShell
 ---
 

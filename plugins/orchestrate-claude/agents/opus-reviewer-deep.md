@@ -4,6 +4,7 @@ description: "Orchestrate deep reviewer on Opus at xhigh. Use when the orchestra
 model: opus
 effort: xhigh
 maxTurns: 100
+color: cyan
 tools: Read, Grep, Glob, LSP, Bash, PowerShell
 ---
 

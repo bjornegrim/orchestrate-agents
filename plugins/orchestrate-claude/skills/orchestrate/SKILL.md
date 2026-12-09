@@ -21,7 +21,7 @@ Roles run on the owner's Console API credits first, and on the plan when those a
 - Exit 7 means the run hit its turn limit: resume it with `delegate.sh <role> --resume <session>`, the session from its last stderr line and a short follow-up on stdin.
 - Any other non-zero exit, from the check or the run, or a resume that fails: spawn the normal `orchestrate:<role>` Agent with the original brief plus any follow-up, and tell the user in one line. If a writer's run started, shown by a last stderr line that begins `delegate: exit=`, that brief also says the tree holds half-finished changes and to read `git diff` on its Files first.
 - For a delegated run, "the same reviewer" and "resume the same oracle" mean `delegate.sh <role> --resume <session>`, with the session from its last stderr line and the next message on stdin.
-- Delegated runs skip the owner's plugin hooks and MCP servers.
+- Delegated runs skip the owner's plugin hooks and MCP servers. They do load the owner's enabled language-server plugins that have neither, so LSP works there too.
 
 ## 1. Understand
 
@@ -78,7 +78,7 @@ Done when the verdict is `Run` or the user has decided, or when no trigger appli
 
 - Before the first delegation read `${CLAUDE_SKILL_DIR}/references/briefs.md`.
 - Before every wait, tell the user in one line who is doing what and roughly how long it takes, because silence looks like a hang.
-- Start independent agents in one message. At most five writers at once and never two in one file. Use a worktree only when the repository has commits, `worktree.baseRef` is `"head"` and the part needs no uncommitted changes, or it starts from stale code. Bring its changes back uncommitted, new files included.
+- Start independent agents in one message. At most five writers at once, fewer if the user's rules say so, and never two in one file. Use a worktree only when the repository has commits, `worktree.baseRef` is `"head"` and the part needs no uncommitted changes, or it starts from stale code. Bring its changes back uncommitted, new files included.
 - An agent stopped at its turn limit is resumed with SendMessage, because a new one has lost the context.
 - A report is a claim: read the diff and run its Proof once. Keep proof proportionate: the failing case, the nearby boundaries and the project's check. A sweep of millions of cases or a second copy of an agent's investigation buys time lost, not safety.
 

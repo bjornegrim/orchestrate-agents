@@ -4,6 +4,7 @@ description: "Orchestrate scout on Haiku. Use when the orchestrate skill needs r
 model: haiku
 effort: medium
 maxTurns: 40
+color: yellow
 tools: Read, Grep, Glob, LSP
 ---
 

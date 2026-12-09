@@ -59,16 +59,34 @@ put() {
 mkdir -p "$home" || exit 6
 node -e '
   const fs = require("fs"), path = require("path");
-  const [out, key, user] = process.argv.slice(1);
+  const [out, key, user, registry, lspOut] = process.argv.slice(1);
   const file = path.resolve(key).replace(/\\/g, "/");
+  const read = f => { try { const j = JSON.parse(fs.readFileSync(f, "utf8")); return j && typeof j === "object" ? j : {}; } catch { return {}; } };
   // shortcut: the helper shell is unknown, so the path sits in double quotes; a path with " $ or ` breaks it.
   const settings = { apiKeyHelper: `node -e "process.stdout.write(require(\x27fs\x27).readFileSync(process.argv[1], \x27utf8\x27).trim())" "${file}"` };
-  try {
-    const permissions = JSON.parse(fs.readFileSync(user, "utf8")).permissions;
-    if (permissions) settings.permissions = permissions;
-  } catch {}
+  const owner = read(user);
+  if (owner.permissions) settings.permissions = owner.permissions;
   fs.writeFileSync(out, JSON.stringify(settings, null, 2) + "\n");
-' "$tmp/settings.json" "$key" "$HOME/.claude/settings.json" || exit 6
+  // The isolated config has no plugins, so pass the enabled language-server plugins of the owner,
+  // or the LSP tool in the agent files resolves to nothing. A plugin with hooks or MCP servers
+  // is skipped, because --plugin-dir loads all of it and those must stay out of these runs.
+  // shortcut: user-scope plugins only; project-scope ones would need the settings of the project.
+  const installed = read(registry).plugins || {};
+  const dirs = [];
+  for (const [id, on] of Object.entries(owner.enabledPlugins || {})) {
+    if (on !== true || !Array.isArray(installed[id])) continue;
+    for (const entry of installed[id]) {
+      const dir = entry && entry.scope === "user" && typeof entry.installPath === "string" && entry.installPath;
+      if (!dir) continue;
+      const has = name => fs.existsSync(path.join(dir, name));
+      const manifest = read(path.join(dir, ".claude-plugin", "plugin.json"));
+      const lsp = has(".lsp.json") || manifest.lspServers;
+      const extra = has("hooks") || has(".mcp.json") || manifest.hooks || manifest.mcpServers;
+      if (lsp && !extra) dirs.push(dir.replace(/\\/g, "/"));
+    }
+  }
+  fs.writeFileSync(lspOut, dirs.map(d => d + "\n").join(""));
+' "$tmp/settings.json" "$key" "$HOME/.claude/settings.json" "$HOME/.claude/plugins/installed_plugins.json" "$tmp/lsp" || exit 6
 put "$tmp/settings.json" "$home/settings.json" || exit 6
 
 # Run claude without any inherited route to a Claude login or another provider.
@@ -100,6 +118,7 @@ meta() { sed -n "2,/^---/s/^$1:[[:space:]]*//p" "$agent" | tr -d ' \r'; }
 tools=$(meta tools | tr ',' '\n' | grep -vxE 'Bash|PowerShell' | paste -sd, -)
 set -- -p --plugin-dir "$plugin" --agent "orchestrate:$role" --output-format stream-json --verbose \
   --permission-mode auto --allowedTools "$tools"
+while IFS= read -r lsp; do set -- "$@" --plugin-dir "$lsp"; done < "$tmp/lsp"
 effort=$(meta effort); turns=$(meta maxTurns)
 [ -z "$effort" ] || set -- "$@" --effort "$effort"
 [ -z "$turns" ] || set -- "$@" --max-turns "$turns"

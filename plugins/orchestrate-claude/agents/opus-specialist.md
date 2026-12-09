@@ -4,6 +4,7 @@ description: "Orchestrate builder on Opus. Use when the orchestrate skill assign
 model: opus
 effort: high
 maxTurns: 120
+color: red
 tools: Read, Grep, Glob, LSP, Edit, Write, Bash, PowerShell
 ---
 
