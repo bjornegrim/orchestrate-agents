@@ -4,7 +4,7 @@ One entry point for coding work. A strong main session works out what you want, 
 
 There are two editions:
 
-- **Claude Code (2.1)** is built for Claude Max: seven agents and three Fable gates.
+- **Claude Code (2.2)** is built for Claude Max: seven agents and three Fable gates.
 - **Codex (1.1)** is lean, for the smaller plans: three agents and no gates.
 
 ## Claude Code
@@ -41,7 +41,7 @@ Setup:
 2. Save it, alone, in `~/.config/claude-delegate/key`, readable only by you (`chmod 600` where that applies). Or point `CLAUDE_DELEGATE_KEY_FILE` at another file.
 3. Check it: `sh <plugin>/skills/orchestrate/scripts/delegate.sh --check` prints nothing and exits 0 when ready.
 
-There is no spending cap: runs continue until the credits are used up. To set one per run, set `CLAUDE_DELEGATE_MAX_USD`. A run that reaches it stops and is not resumed: the job continues on the plan, and the orchestrator tells you. When the API says the credit balance is too low or a Console spend limit is reached, the helper writes `~/.config/claude-delegate/exhausted`, and the orchestrator uses the plan for the next 12 hours. Delete that file after you top up, or after upgrading from 2.1.0, which could set it by mistake when started from the desktop app. Every run adds a line with role, models and cost to `~/.config/claude-delegate/ledger.jsonl`. Without a key file nothing changes.
+There is no spending cap: runs continue until the credits are used up. To set one per run, set `CLAUDE_DELEGATE_MAX_USD`. A run that reaches it stops and is not resumed: the job continues on the plan, and the orchestrator tells you. When the API says the credit balance is too low or a Console spend limit is reached, the helper writes `~/.config/claude-delegate/exhausted`, and the orchestrator uses the plan for the next 12 hours. Delete that file after you top up, or after upgrading from 2.1.0, which could set it by mistake when started from the desktop app. Every run adds a line with role, models and cost to `~/.config/claude-delegate/ledger.jsonl`. A failed run's line also has a `reason` field: the API's error text, or the run's stop reason, at most about 300 characters, with anything shaped like an Anthropic key replaced by `[redacted]`. The `exhausted` file keeps the same reason after its timestamp, and the orchestrator shows it when it falls back to the plan. Without a key file nothing changes.
 
 ### Three lanes
 
@@ -49,7 +49,7 @@ The orchestrator picks a lane for each request, and moves a job up if it grows.
 
 | Lane | For | What happens |
 | --- | --- | --- |
-| Quick | Text, colours, spacing, a button, an obvious one-file fix | It just does it. No agents, no gates |
+| Quick | Text, colours, spacing, a button, an obvious one-file fix | It just does it. No gates, and no agents unless your rules say to delegate even small changes: then a Sonnet worker makes the edit and the orchestrator checks it |
 | Standard | Features and bugs at low risk | Workers build what spans several files. An Opus reviewer checks it |
 | High | Money, saved data, migration, auth, security | Plan gate, build, deep review, release gate. Slower on purpose |
 
@@ -82,7 +82,7 @@ Small and ordinary jobs never reach Fable unless they deadlock or meet a gate 1 
 
 A verdict is tied to a fingerprint of the reviewed files. A later edit voids it. After each gate the orchestrator reads the agent's log to see which model answered, because a safety fallback or a model restriction can change it.
 
-A contained high-risk fix is built by the orchestrator, which already has the context. The deep review and both gates still run.
+A contained high-risk fix is built by the orchestrator, which already has the context. The deep review and both gates still run. If your own or the project's rules say to delegate even small changes, the Opus specialist builds that fix instead, and a Sonnet worker builds a low-risk change in one file.
 
 These rules are instructions to the orchestrator, not hooks. Nothing technically blocks a commit that skips them.
 

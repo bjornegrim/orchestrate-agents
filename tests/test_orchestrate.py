@@ -463,11 +463,16 @@ class DelegateTests(TempCase):
                 self.assertEqual(run.stdout, "")
                 self.assertTrue(self.last_line(run).startswith(f"delegate: exit={code} session=s-1 "), run.stderr)
                 self.assertEqual((self.state / "exhausted").exists(), code == 4)
+                row = json.loads((self.state / "ledger.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+                self.assertEqual(row["exit"], code)
+                self.assertTrue(row["reason"], row)
 
     def test_no_result(self):
         result = self.delegate("sonnet-worker")
         self.assertEqual(result.returncode, 6)
         self.assertEqual(self.last_line(result), "delegate: exit=6 session= models= cost=0")
+        row = json.loads((self.state / "ledger.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual(row["reason"], "no result event")
 
     def test_helper_auth_methods_run(self):
         self.events("claude-opus-5-5")
@@ -520,6 +525,75 @@ class DelegateTests(TempCase):
             self.assertEqual(skipped.returncode, 4)
             self.assertNotIn("delegate: exit=", skipped.stderr)
         self.assertFalse(self.called())
+
+    def ledger_rows(self):
+        return [json.loads(row) for row in (self.state / "ledger.jsonl").read_text(encoding="utf-8").splitlines()]
+
+    def marker_line(self):
+        return (self.state / "exhausted").read_text(encoding="utf-8").splitlines()[0]
+
+    def test_credit_error_reason_is_kept_and_redacted(self):
+        text = "API Error: 400 Your credit balance is too low.\n\n  Key " + KEY + " was\tused"
+        self.events("claude-opus-5-5", is_error=True, result=text, errors=["second  line"], api_error_status=400)
+        run = self.delegate("sonnet-worker")
+        self.assertEqual(run.returncode, 4, run.stderr)
+        self.assertTrue(self.last_line(run).startswith("delegate: exit=4 session=s-1 "), run.stderr)
+        reason = "API Error: 400 Your credit balance is too low. Key [redacted] was used second line status 400"
+        self.assertEqual(self.ledger_rows()[-1]["reason"], reason)
+        self.assertRegex(self.marker_line(), r"^\d{4}-\d\d-\d\dT[\d:.]+Z " + re.escape(reason) + "$")
+        self.assertNotIn(KEY, run.stdout + run.stderr)
+        self.assertNotIn(KEY, (self.state / "ledger.jsonl").read_text(encoding="utf-8"))
+        self.assertNotIn(KEY, (self.state / "exhausted").read_text(encoding="utf-8"))
+        # The next run stops early and names the stored reason on the same line.
+        for args in (["sonnet-worker"], ["--check"]):
+            skipped = self.delegate(*args)
+            self.assertEqual(skipped.returncode, 4)
+            self.assertEqual(len(skipped.stderr.strip().splitlines()), 1, skipped.stderr)
+            self.assertTrue(skipped.stderr.strip().endswith("/exhausted): " + reason), skipped.stderr)
+            self.assertNotIn("delegate: exit=", skipped.stderr)
+        self.assertFalse(self.called())
+        self.assertEqual(len(self.ledger_rows()), 1)
+
+    def test_odd_subtype_still_writes_the_row(self):
+        # A non-string subtype once crashed node, which lost the ledger row and the exit line.
+        self.events("claude-opus-5-5", is_error=True, subtype=5, result="")
+        run = self.delegate("sonnet-worker")
+        self.assertEqual(run.returncode, 6, run.stderr)
+        self.assertTrue(self.last_line(run).startswith("delegate: exit=6 session=s-1 "), run.stderr)
+        self.assertEqual(self.ledger_rows()[-1]["reason"], "5")
+
+    def test_reason_cap_keeps_characters_whole(self):
+        # 299 ASCII characters, then a character outside the BMP that a UTF-16 cut would split.
+        self.events("claude-opus-5-5", is_error=True, result="Credit balance is too low " + "y" * 273 + "\U0001F600" * 5)
+        self.assertEqual(self.delegate("sonnet-worker").returncode, 4)
+        reason = "Credit balance is too low " + "y" * 273 + "\U0001F600"
+        self.assertEqual(self.ledger_rows()[-1]["reason"], reason)
+        self.assertTrue(self.delegate("--check").stderr.strip().endswith("/exhausted): " + reason))
+
+    def test_long_reason_is_capped(self):
+        self.events("claude-opus-5-5", is_error=True, result="Credit balance is too low " + "y" * 1000)
+        self.assertEqual(self.delegate("sonnet-worker").returncode, 4)
+        reason = self.ledger_rows()[-1]["reason"]
+        self.assertEqual(reason, "Credit balance is too low " + "y" * 274)
+        self.assertTrue(self.marker_line().endswith(" " + reason))
+
+    def test_old_or_odd_marker_still_stops(self):
+        for content, tail in (
+            ("2026-12-01T00:00:00.000Z\n", "/exhausted)"),
+            ("x\n", "/exhausted)"),
+            ("", "/exhausted)"),
+            ("2026-12-01T00:00:00.000Z hand " + KEY + "\r\nsecond line\n", "/exhausted): hand [redacted]"),
+            # dash's echo would turn these into a newline and a tab.
+            ("2026-12-01T00:00:00.000Z C:\\new\\tmp\n", "/exhausted): C:\\new\\tmp"),
+        ):
+            with self.subTest(content=content):
+                (self.state / "exhausted").write_text(content, encoding="utf-8", newline="")
+                result = self.delegate("--check")
+                self.assertEqual(result.returncode, 4)
+                self.assertEqual(result.stderr.strip().splitlines(), [result.stderr.strip()])
+                self.assertTrue(result.stderr.strip().endswith(tail), result.stderr)
+                self.assertNotIn(KEY, result.stderr)
+        self.assertFalse((self.state / "ledger.jsonl").exists())
 
     def test_credit_text_in_a_success_sets_no_marker(self):
         self.events("claude-opus-5-5", result="The log says: Your credit balance is too low. Billing fixed.")
@@ -640,6 +714,34 @@ class SkillTests(unittest.TestCase):
             named = re.findall(r"orchestrate:([a-z][a-z-]+)", path.read_text(encoding="utf-8"))
             self.assertLessEqual(set(named), set(AGENTS), path.name)
 
+    def test_delegate_rule_quick_lane(self):
+        text = self.text()
+        self.assertIn("A **delegate rule** is a rule of the user or the project that says to delegate even small changes.", text)
+        quick = text.split("### Quick lane", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("Under a delegate rule, `orchestrate:sonnet-worker` makes the edit", quick)
+        self.assertIn("(Goal, Files, Proof)", quick)
+        self.assertIn("you read its diff and run the narrowest check yourself", quick)
+        self.assertIn("if it fails, resume the same worker with the failure instead of patching it yourself", quick)
+        # The lane's other limits stay, and nothing forbids the worker.
+        self.assertIn("--only -- <paths>", quick)
+        self.assertIn("no references, skills, gates, freeze or advisor, and no plan", quick)
+        self.assertNotIn("No agents", quick)
+        row = next(line for line in text.splitlines() if line.startswith("| **Quick** |"))
+        self.assertIn("`orchestrate:sonnet-worker` under a delegate rule", row)
+
+    def test_delegate_rule_owner_table(self):
+        step = self.text().split("## 3.", 1)[1].split("\n## ", 1)[0]
+        rows = [line.split("|")[1:3] for line in step.splitlines() if line.startswith("| ")]
+        mine = [part.split(" (")[0].strip() for part, owner in rows if owner.strip().startswith("You")]
+        rule = next(line for line in step.splitlines() if line.startswith("Under a delegate rule"))
+        moved = dict(re.findall(r'"([^"]+)" goes to `orchestrate:([a-z-]+)`', rule))
+        self.assertEqual(moved, {
+            "Low-risk behaviour change in one file": "sonnet-worker",
+            "High risk, with a known cause and a contained fix": "opus-specialist",
+        })
+        self.assertEqual(sorted(mine), sorted(moved))
+        self.assertIn("Deep review and the gates run as before, whoever builds.", rule)
+
     def test_brief_fields(self):
         path = SKILL / "references" / "briefs.md"
         self.assertTrue(path.exists())
@@ -653,7 +755,7 @@ class PackageTests(unittest.TestCase):
         def version(path):
             return json.loads((ROOT / "plugins" / path).read_text(encoding="utf-8"))["version"]
 
-        self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.1.2")
+        self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.2.0")
         self.assertEqual(version("orchestrate-codex/.codex-plugin/plugin.json"), "1.1.1")
 
     def test_codex_profile(self):

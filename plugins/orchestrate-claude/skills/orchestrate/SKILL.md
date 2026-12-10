@@ -19,7 +19,7 @@ Roles run on the owner's Console API credits first, and on the plan when those a
 - Before starting a role, run `sh "${CLAUDE_SKILL_DIR}/scripts/delegate.sh" --check <role>`. Exit 0 means ready: run `sh "${CLAUDE_SKILL_DIR}/scripts/delegate.sh" <role>` with the same brief on stdin through a quoted heredoc, in a background Bash for long work. Stdout is the report. The last stderr line gives exit, session, models and cost.
 - Exit 8 means the owner's per-run cap stopped the run: do not resume it. Fall back as below, and tell the user the per-run cap was hit.
 - Exit 7 means the run hit its turn limit: resume it with `delegate.sh <role> --resume <session>`, the session from its last stderr line and a short follow-up on stdin.
-- Any other non-zero exit, from the check or the run, or a resume that fails: spawn the normal `orchestrate:<role>` Agent with the original brief plus any follow-up, and tell the user in one line. If a writer's run started, shown by a last stderr line that begins `delegate: exit=`, that brief also says the tree holds half-finished changes and to read `git diff` on its Files first.
+- Any other non-zero exit, from the check or the run, or a resume that fails: spawn the normal `orchestrate:<role>` Agent with the original brief plus any follow-up, and tell the user in one line, with the reason delegate.sh printed: its "marked exhausted" line, or the error text before its last stderr line. If a writer's run started, shown by a last stderr line that begins `delegate: exit=`, that brief also says the tree holds half-finished changes and to read `git diff` on its Files first.
 - For a delegated run, "the same reviewer" and "resume the same oracle" mean `delegate.sh <role> --resume <session>`, with the session from its last stderr line and the next message on stdin.
 - Delegated runs skip the owner's plugin hooks and MCP servers. They do load the owner's enabled language-server plugins that have neither, so LSP works there too.
 
@@ -35,15 +35,17 @@ A defect that valid input triggers in the very behaviour you are fixing is part 
 
 | Lane | When | Route |
 | --- | --- | --- |
-| **Quick** | Low risk, and either no behaviour change (text, translation, colour, spacing, a button's look or label) or an obvious fix in one file | You, now |
+| **Quick** | Low risk, and either no behaviour change (text, translation, colour, spacing, a button's look or label) or an obvious fix in one file | You, now, or `orchestrate:sonnet-worker` under a delegate rule |
 | **Standard** | Low risk and anything larger | Steps 3-7, no gates unless gate 1 or 3 triggers |
 | **High** | High risk, however small | Steps 3-7, deep review, gates 1 and 2 |
+
+A **delegate rule** is a rule of the user or the project that says to delegate even small changes. Without one, you build the Quick lane and the parts step 3 gives to you.
 
 Risk can rise during the job and never falls. Grade again on the real diff: work that turns out to be bigger or riskier moves up a lane. Risk that rises after the build skips gate 1 and still needs deep review and gate 2.
 
 ### Quick lane
 
-Find the place and look before you edit: `git status --short -- <paths>`. If a file already holds changes that are not from this request, make the edit, but tell the user and ask before committing or publishing that file, or it ships their unfinished work. Then change it, run the narrowest check that shows it works, and finish as the project's rules and the user say. When committing, take only your own paths (`git add` new files first): `git commit -m "<message>" --only -- <paths>`. No agents, references, skills, gates, freeze or advisor, and no plan: they would cost more than the change. Report in at most three lines: what changed, how it was checked, anything the user must know.
+Find the place and look before you edit: `git status --short -- <paths>`. If a file already holds changes that are not from this request, make the edit, but tell the user and ask before committing or publishing that file, or it ships their unfinished work. Then change it, run the narrowest check that shows it works, and finish as the project's rules and the user say. Under a delegate rule, `orchestrate:sonnet-worker` makes the edit from a short brief (Goal, Files, Proof); you read its diff and run the narrowest check yourself, and if it fails, resume the same worker with the failure instead of patching it yourself. When committing, take only your own paths (`git add` new files first): `git commit -m "<message>" --only -- <paths>`. No other agents, and no references, skills, gates, freeze or advisor, and no plan: they would cost more than the change. Report in at most three lines: what changed, how it was checked, anything the user must know.
 
 Done when the change is checked. The steps below do not apply.
 
@@ -63,6 +65,8 @@ Done when the change is checked. The steps below do not apply.
 | Low-risk behaviour change in one file | You |
 | Find or map something wide | `orchestrate:haiku-scout` |
 | Try it as a user | `orchestrate:sonnet-ui-tester` |
+
+Under a delegate rule, the two rows owned by you change owner: "Low-risk behaviour change in one file" goes to `orchestrate:sonnet-worker`, and "High risk, with a known cause and a contained fix" goes to `orchestrate:opus-specialist`. Deep review and the gates run as before, whoever builds.
 
 Coupled files are one worker, not a reason to build it yourself: the worker's build is what gets an independent review. With more than five independent parts, also suggest a dynamic workflow to the user.
 

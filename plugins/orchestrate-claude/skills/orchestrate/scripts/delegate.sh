@@ -41,7 +41,10 @@ fi
 command -v claude >/dev/null 2>&1 && command -v node >/dev/null 2>&1 ||
   { echo "delegate: claude or node not found" >&2; exit 3; }
 if [ -n "$(find "$marker" -mmin -720 2>/dev/null)" ]; then
-  echo "delegate: credits marked exhausted less than 12 h ago ($marker)" >&2
+  # The first line is "<time> <reason>"; an older marker holds only the time.
+  # shortcut: cut counts bytes; 1200 keeps a written reason (300 code points) whole, a longer hand-made line may split a character.
+  reason=$(sed -n '1{s/^[^ ]* *//;s/sk-ant-[A-Za-z0-9_-]*/[redacted]/g;p;q;}' "$marker" 2>/dev/null | tr -d '\r' | cut -c1-1200)
+  printf '%s\n' "delegate: credits marked exhausted less than 12 h ago ($marker)${reason:+: $reason}" >&2
   exit 4
 fi
 
@@ -149,13 +152,21 @@ node -e '
   else if (!result.is_error) code = 0;
   else if (/credit balance|purchase credits|billing|insufficient (credits|funds)|usage limits/i.test(detail)) code = 4;
   else if ([401, 403].includes(result.api_error_status) || /\b40[13]\b|authentication_error|permission_error|invalid x-api-key/i.test(detail)) code = 5;
-  if (code === 4) fs.writeFileSync(marker, new Date().toISOString() + "\n");
+  // Only the error text is kept, never the raw stream, which can hold the brief and file contents.
+  const redact = s => s.replace(/sk-ant-[A-Za-z0-9_-]*/g, "[redacted]");
+  const status = result && result.api_error_status ? `status ${result.api_error_status}` : "";
+  const said = redact(`${detail} ${status}`.replace(/\s+/g, " ").trim());
+  // Code points, not UTF-16 units, so a cut never splits a surrogate pair.
+  const reason = Array.from(said || (result ? String(result.subtype || "error") : "no result event")).slice(0, 300).join("");
+  if (code === 4) fs.writeFileSync(marker, `${new Date().toISOString()} ${reason}\n`);
   if (code === 0) process.stdout.write(text + "\n");
-  else if (detail) process.stderr.write(detail + "\n");
+  else if (detail) process.stderr.write(redact(detail) + "\n");
   const session = (result && result.session_id) || init.session_id || "";
   const cost = result && typeof result.total_cost_usd === "number" ? result.total_cost_usd : 0;
   const list = [...models];
-  fs.appendFileSync(ledger, JSON.stringify({ time: new Date().toISOString(), role, session_id: session, models: list, cost, exit: code }) + "\n");
+  const row = { time: new Date().toISOString(), role, session_id: session, models: list, cost, exit: code };
+  if (code !== 0) row.reason = reason;
+  fs.appendFileSync(ledger, JSON.stringify(row) + "\n");
   process.stderr.write(`delegate: exit=${code} session=${session} models=${list.join(",")} cost=${cost}\n`);
   process.exit(code);
 ' "$tmp/out.jsonl" "$role" "$marker" "$dir/ledger.jsonl"

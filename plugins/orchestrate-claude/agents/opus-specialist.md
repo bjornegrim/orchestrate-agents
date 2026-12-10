@@ -1,6 +1,6 @@
 ---
 name: opus-specialist
-description: "Orchestrate builder on Opus. Use when the orchestrate skill assigns a bug with unknown cause, a migration, or high-risk work that is large or parallel."
+description: "Orchestrate builder on Opus. Use when the orchestrate skill assigns a bug with unknown cause, a migration, or high-risk work that is large or parallel, and under a delegate rule also a contained high-risk fix."
 model: opus
 effort: high
 maxTurns: 120
