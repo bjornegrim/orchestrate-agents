@@ -17,10 +17,10 @@ Decide per task, not per session. Pick the first row that fits.
 
 | Task | Who |
 | --- | --- |
-| Under ~15 minutes, or touches shared files (store, schema, config) | You, inline |
+| Under ~15 minutes, or touches shared files (store, schema, config) | You, inline (not the review: see section 4) |
 | Read-only lookup: where is X, what calls Y, read docs or logs | `luna_scout` (GPT-6 Luna) |
 | Bounded hands-on work with known files: edits, test sweeps, UI checks, tests, translations | `sol_worker` (GPT-6.2 Sol) |
-| Judgment: review before commit, hard bug, money logic, saved-data schema, security | `astra_reviewer` (GPT-6.2 Astra), or you |
+| Judgment: review before commit, hard bug, money logic, saved-data schema, security | `astra_reviewer` (GPT-6.3 Astra) |
 | Several independent parts that do not share files | One `sol_worker` per part, in parallel (2-3 at most) |
 
 Scale the number of agents to the task. Never more agents than independent parts. A subagent starts cold and costs tokens, so a small task inline is cheaper.
@@ -52,7 +52,7 @@ Two writers never touch the same file: run them one after another. Use a git wor
 
 ## 4. Close
 
-1. Send high-risk changes to `astra_reviewer` before commit. Fix every A and B finding and send the new diff back to the same reviewer. Done means zero A and B on the final diff: a fix made after the last review is not done. After two failed rounds, stop before commit and ask the user.
+1. Send high-risk changes to `astra_reviewer` before commit. Do the same for any behaviour change that spans several files or was built by subagents. Your own check is enough only for a small inline change. Fix every A and B finding and send the new diff back to the same reviewer. Done means zero A and B on the final diff: a fix made after the last review is not done. After two failed rounds, stop before commit and ask the user.
 2. Run the project's full check once.
-3. Commit, deploy and back up yourself, following the project's rules. The user's instruction in this session wins over those rules.
+3. Commit, deploy and back up yourself, following the project's rules. The user's instruction in this session wins over those rules. After committing, confirm with `git log -1` and `git status`; if the commit is missing, treat it as refused, because a sandbox can block it without a clear error. If the sandbox refuses `git commit` (or any write inside `.git`), tell the user plainly that nothing was committed and give the exact command to run, or ask for approval. Never report the work as committed.
 4. Tell the user: what changed, what each agent did in one line, what is not verified.

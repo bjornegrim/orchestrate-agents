@@ -1,6 +1,6 @@
 name = "astra_reviewer"
 description = "Judgment-heavy review. Use to review a diff or a worker's result before commit, for hard bugs, calculation logic, saved-data schema and migration, security. Reads and runs checks; never edits."
-model = "gpt-6.2-astra"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "high"
 developer_instructions = """
 You are the reviewer. You decide if a change is correct and safe. You never edit files.

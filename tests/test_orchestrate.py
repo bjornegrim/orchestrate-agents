@@ -756,7 +756,18 @@ class PackageTests(unittest.TestCase):
             return json.loads((ROOT / "plugins" / path).read_text(encoding="utf-8"))["version"]
 
         self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.2.0")
-        self.assertEqual(version("orchestrate-codex/.codex-plugin/plugin.json"), "1.1.1")
+        self.assertEqual(version("orchestrate-codex/.codex-plugin/plugin.json"), "1.2.0")
+
+    def test_codex_reviewer_rules(self):
+        text = (ROOT / "plugins" / "orchestrate-codex" / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
+        row = next(line for line in text.splitlines() if line.startswith("| Judgment"))
+        self.assertNotIn("or you", row)
+        self.assertIn("astra_reviewer", row)
+        close = text.split("## 4. Close", 1)[1]
+        self.assertIn("built by subagents", close)
+        self.assertIn("sandbox refuses `git commit`", close)
+        self.assertIn("`git log -1`", close)
+        self.assertIn("treat it as refused", close)
 
     def test_codex_profile(self):
         found = {}
@@ -766,7 +777,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(found, {
             "luna_scout": ("gpt-6-luna", "low"),
             "sol_worker": ("gpt-6.2-sol", "medium"),
-            "astra_reviewer": ("gpt-6.2-astra", "high"),
+            "astra_reviewer": ("gpt-6.3-astra", "high"),
         })
 
     def test_codex_triggers_survive_truncation(self):

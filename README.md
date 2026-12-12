@@ -5,7 +5,7 @@ One entry point for coding work. A strong main session works out what you want, 
 There are two editions:
 
 - **Claude Code (2.2)** is built for Claude Max: seven agents and three Fable gates.
-- **Codex (1.1)** is lean, for the smaller plans: three agents and no gates.
+- **Codex (1.2)** is lean, for the smaller plans: three agents and no gates.
 
 ## Claude Code
 
@@ -130,9 +130,13 @@ Restart Codex and say "orchestrate: ...".
 | --- | --- | --- | --- |
 | Scout | `luna_scout` | GPT-6 Luna | low |
 | Worker | `sol_worker` | GPT-6.2 Sol | medium |
-| Reviewer | `astra_reviewer` | GPT-6.2 Astra | high |
+| Reviewer | `astra_reviewer` | GPT-6.3 Astra | high |
 
-High-risk changes are reviewed until no A or B finding remains, at most two rounds. After that Codex asks you.
+Run the main session on GPT-6.3 Astra too: the orchestrator plans and judges.
+
+High-risk changes, and any multi-file or subagent-built change, are reviewed until no A or B finding remains, at most two rounds. After that Codex asks you.
+
+If the sandbox blocks a commit, Codex reports the work as not committed and gives the command to run.
 
 A custom agent inherits the parent's sandbox, approvals and MCP servers. The reviewer is read-only by instruction, so use a read-only or workspace-write sandbox if you need a hard guarantee.
 
