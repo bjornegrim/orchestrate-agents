@@ -693,7 +693,7 @@ class SkillTests(unittest.TestCase):
     def test_skill_paths(self):
         paths = set(re.findall(r"\$\{CLAUDE_SKILL_DIR\}/([\w./-]+\.(?:md|sh))", self.text()))
         expected = {
-            "references/briefs.md", "references/gates.md",
+            "references/briefs.md", "references/gates.md", "references/local.md",
             "scripts/snapshot.sh", "scripts/served-model.sh", "scripts/delegate.sh",
         }
         self.assertEqual(paths, expected)
@@ -703,7 +703,7 @@ class SkillTests(unittest.TestCase):
     def test_references_have_no_placeholders(self):
         # Claude Code substitutes variables in SKILL.md only.
         files = list((SKILL / "references").glob("*.md"))
-        self.assertEqual(len(files), 2)
+        self.assertEqual(len(files), 3)
         for path in files:
             self.assertNotIn("${CLAUDE_", path.read_text(encoding="utf-8"), path.name)
 
@@ -742,6 +742,25 @@ class SkillTests(unittest.TestCase):
         self.assertEqual(sorted(mine), sorted(moved))
         self.assertIn("Deep review and the gates run as before, whoever builds.", rule)
 
+    def test_local_model(self):
+        # A local model is optional: it is routed only by the orchestrator, only when measured, and never at a gate.
+        text = self.text()
+        section = text.split("## Local model", 1)[1].split("\n## ", 1)[0]
+        for tool in ("local_status", "local_investigate", "local_ask", "local_extract", "local_classify", "local_summarize", "local_code"):
+            self.assertIn(f"`{tool}`", section)
+        self.assertIn("never through an agent's brief", section)
+        self.assertIn("Never in the High lane", section)
+        self.assertIn("never as a reviewer or at a gate", section)
+        local = (SKILL / "references" / "local.md").read_text(encoding="utf-8")
+        self.assertIn("`capabilities.<category>.enabled` is `true`", local)
+        self.assertIn("Never start, stop or reconfigure the local server", local)
+        self.assertIn("Do not trust the result's `passed` or `summary`", local)
+        self.assertIn("`git apply -R`", local)
+        self.assertIn("`local: N calls, M accepted, K fell back`", local)
+        never = local.split("Never route to the local model:", 1)[1].split("\n## ", 1)[0]
+        for subject in ("High lane", "auth", "sessions", "cookies", "secrets", "money", "schema", "migration", "publishing", "protected", "reviewer"):
+            self.assertIn(subject, never)
+
     def test_brief_fields(self):
         path = SKILL / "references" / "briefs.md"
         self.assertTrue(path.exists())
@@ -755,7 +774,7 @@ class PackageTests(unittest.TestCase):
         def version(path):
             return json.loads((ROOT / "plugins" / path).read_text(encoding="utf-8"))["version"]
 
-        self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.2.0")
+        self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.3.0")
         self.assertEqual(version("orchestrate-codex/.codex-plugin/plugin.json"), "1.2.0")
 
     def test_codex_reviewer_rules(self):

@@ -23,6 +23,10 @@ Roles run on the owner's Console API credits first, and on the plan when those a
 - For a delegated run, "the same reviewer" and "resume the same oracle" mean `delegate.sh <role> --resume <session>`, with the session from its last stderr line and the next message on stdin.
 - Delegated runs skip the owner's plugin hooks and MCP servers. They do load the owner's enabled language-server plugins that have neither, so LSP works there too.
 
+## Local model
+
+A session may have a local model behind MCP tools ending in `local_status`, `local_investigate`, `local_ask`, `local_extract`, `local_classify`, `local_summarize` and `local_code`. Route to it yourself, never through an agent's brief, and only categories its status marks enabled: instead of a scout for read-only mapping, instead of reading large logs or documents yourself, and instead of a worker for a low-risk change in 1-4 files that already have an offline test. Never in the High lane, never for the high-risk subjects in step 2, sessions, cookies or protected paths, and never as a reviewer or at a gate. Before the first local call of a session, in any lane, read `${CLAUDE_SKILL_DIR}/references/local.md`: its trust rules decide what you may accept. A local result is a claim; on any doubt, do that part once in the normal way.
+
 ## 1. Understand
 
 Work out four things before you act: what the user asked, what they are trying to achieve, what will be true when it is done, and what must stay as it is. Let the code, the project's rules and the conversation answer before you ask. Ask one question only when two readings lead to materially different work. Otherwise choose, and say what you chose.
@@ -45,7 +49,7 @@ Risk can rise during the job and never falls. Grade again on the real diff: work
 
 ### Quick lane
 
-Find the place and look before you edit: `git status --short -- <paths>`. If a file already holds changes that are not from this request, make the edit, but tell the user and ask before committing or publishing that file, or it ships their unfinished work. Then change it, run the narrowest check that shows it works, and finish as the project's rules and the user say. Under a delegate rule, `orchestrate:sonnet-worker` makes the edit from a short brief (Goal, Files, Proof); you read its diff and run the narrowest check yourself, and if it fails, resume the same worker with the failure instead of patching it yourself. When committing, take only your own paths (`git add` new files first): `git commit -m "<message>" --only -- <paths>`. No other agents, and no references, skills, gates, freeze or advisor, and no plan: they would cost more than the change. Report in at most three lines: what changed, how it was checked, anything the user must know.
+Find the place and look before you edit: `git status --short -- <paths>`. If a file already holds changes that are not from this request, make the edit, but tell the user and ask before committing or publishing that file, or it ships their unfinished work. Then change it, run the narrowest check that shows it works, and finish as the project's rules and the user say. Under a delegate rule, `orchestrate:sonnet-worker` makes the edit from a short brief (Goal, Files, Proof); you read its diff and run the narrowest check yourself, and if it fails, resume the same worker with the failure instead of patching it yourself. A local model whose `code` category is enabled may take the worker's place, as the Local model section says. When committing, take only your own paths (`git add` new files first): `git commit -m "<message>" --only -- <paths>`. No other agents, and no references, skills, gates, freeze or advisor, and no plan: they would cost more than the change. Report in at most three lines: what changed, how it was checked, anything the user must know.
 
 Done when the change is checked. The steps below do not apply.
 
@@ -103,6 +107,6 @@ Done when the final diff has zero A and B and, on high risk, the verdict is `Rel
 2. The user's instruction in this session wins over the project's rules on committing and publishing. Commit only the job's paths, as gates.md step 6 says, so that the user's staged files stay theirs.
 3. Remove the frozen diff, always before publishing, because a deploy that uploads the folder would carry it: `rm -rf .orchestrate-review`.
 4. Publish as the project's rules and the user say, after the gates, because a gate after publishing protects nothing.
-5. Report briefly in the user's language, result first: what changed, who did what, each gate with verdict and answering model, pre-existing problems the reviewers found, skipped steps, and what is not verified.
+5. Report briefly in the user's language, result first: what changed, who did what, each gate with verdict and answering model, pre-existing problems the reviewers found, skipped steps, what is not verified, and the local line from local.md when a local call ran.
 
 Done when nothing in the report lacks evidence from this session.

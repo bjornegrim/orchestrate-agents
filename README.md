@@ -4,7 +4,7 @@ One entry point for coding work. A strong main session works out what you want, 
 
 There are two editions:
 
-- **Claude Code (2.2)** is built for Claude Max: seven agents and three Fable gates.
+- **Claude Code (2.3)** is built for Claude Max: seven agents, three Fable gates, and an optional local model.
 - **Codex (1.2)** is lean, for the smaller plans: three agents and no gates.
 
 ## Claude Code
@@ -83,6 +83,18 @@ Small and ordinary jobs never reach Fable unless they deadlock or meet a gate 1 
 A verdict is tied to a fingerprint of the reviewed files. A later edit voids it. After each gate the orchestrator reads the agent's log to see which model answered, because a safety fallback or a model restriction can change it.
 
 A contained high-risk fix is built by the orchestrator, which already has the context. The deep review and both gates still run. If your own or the project's rules say to delegate even small changes, the Opus specialist builds that fix instead, and a Sonnet worker builds a low-risk change in one file.
+
+### Local model (optional)
+
+If your session has a local model behind an MCP server whose tools end in `local_status`, `local_investigate`, `local_ask`, `local_extract`, `local_classify`, `local_summarize` and `local_code`, the orchestrator decides by itself when to hand it work. Nothing changes without those tools.
+
+- It calls `local_status` once per job and routes only categories whose measured `capabilities.<category>.enabled` is `true`. No measurement, or a model that is not loaded, means no local routing. It never starts or stops the local server.
+- Read-only mapping can replace the Haiku scout, facts and summaries from large logs and documents can replace reading them, fixed-label sorting can go local, and a low-risk change in 1 to 4 files with an existing offline test can replace the Sonnet worker. Under a delegate rule that counts as the delegation.
+- Never in the High lane, never for auth, sessions, cookies, secrets, money, schema, migration, publishing or protected paths, and never as a reviewer or at a gate. Agents never call it.
+- A local result is a claim. Only server-verified quotes count. For code, the orchestrator ignores the model's own pass verdict, rejects changed tests or config the task did not ask for, reads the diff and runs the check itself. Any doubt sends that part back to the normal role once, without a local retry.
+- The close report gets one line: `local: N calls, M accepted, K fell back`.
+
+`references/local.md` in the skill holds the full rules. `local_status` is expected to return a `capabilities` object: `{"thresholds": {...}, "categories": {"<category>": {"tool", "test_rate", "n", "hallucinations", "enabled"}}}`, or `null` when there is no valid measurement.
 
 These rules are instructions to the orchestrator, not hooks. Nothing technically blocks a commit that skips them.
 
