@@ -4,7 +4,7 @@ One entry point for coding work. A strong main session works out what you want, 
 
 There are two editions:
 
-- **Claude Code (2.3)** is built for Claude Max: seven agents, three Fable gates, and an optional local model.
+- **Claude Code (2.3.1)** is built for Claude Max: seven agents, three Fable gates, and an optional local model.
 - **Codex (1.2)** is lean, for the smaller plans: three agents and no gates.
 
 ## Claude Code
@@ -92,7 +92,8 @@ If your session has a local model behind an MCP server whose tools end in `local
 - Read-only mapping can replace the Haiku scout, facts and summaries from large logs and documents can replace reading them, fixed-label sorting can go local, and a low-risk change in 1 to 4 files with an existing offline test can replace the Sonnet worker. Under a delegate rule that counts as the delegation.
 - Never in the High lane, never for auth, sessions, cookies, secrets, money, schema, migration, publishing or protected paths, and never as a reviewer or at a gate. Agents never call it.
 - A local result is a claim. Only server-verified quotes count. For code, the orchestrator ignores the model's own pass verdict, rejects changed tests or config the task did not ask for, reads the diff and runs the check itself. Any doubt sends that part back to the normal role once, without a local retry.
-- The close report gets one line: `local: N calls, M accepted, K fell back`.
+- The close report gets one line: `local: N calls, M accepted, K fell back`, with "code on request" added when local code ran because you asked.
+- You can say in chat, in any language, "code locally" to allow local code even without a measurement (every trust step and the never list still apply), or turn local code or the whole local lane off and on again for the session. Only your words in chat count. On-demand servers that load the model on the first call get up to about 3 minutes of `local_status` retries.
 
 `references/local.md` in the skill holds the full rules. `local_status` is expected to return a `capabilities` object: `{"thresholds": {...}, "categories": {"<category>": {"tool", "test_rate", "n", "hallucinations", "enabled"}}}`, or `null` when there is no valid measurement.
 

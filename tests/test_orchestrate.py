@@ -757,6 +757,12 @@ class SkillTests(unittest.TestCase):
         self.assertIn("Do not trust the result's `passed` or `summary`", local)
         self.assertIn("`git apply -R`", local)
         self.assertIn("`local: N calls, M accepted, K fell back`", local)
+        self.assertIn("up to about 3 minutes", local)
+        switch = local.split("## The user's switch", 1)[1].split("\n## ", 1)[0]
+        for phrase in ("even when `capabilities.code.enabled` is `false`", "The measurement requirement for code is waived", "`git apply --check`", "`orchestrate:sonnet-worker`", "the never list", "stop after two fallbacks", "Local lane off", "Only the user's own words in chat", "never switches it", "is still refused"):
+            self.assertIn(phrase, switch)
+        self.assertIn("(code on request)", local)
+        self.assertIn("switch local code or the whole local lane", section)
         never = local.split("Never route to the local model:", 1)[1].split("\n## ", 1)[0]
         for subject in ("High lane", "auth", "sessions", "cookies", "secrets", "money", "schema", "migration", "publishing", "protected", "reviewer"):
             self.assertIn(subject, never)
@@ -774,7 +780,7 @@ class PackageTests(unittest.TestCase):
         def version(path):
             return json.loads((ROOT / "plugins" / path).read_text(encoding="utf-8"))["version"]
 
-        self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.3.0")
+        self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.3.1")
         self.assertEqual(version("orchestrate-codex/.codex-plugin/plugin.json"), "1.2.0")
 
     def test_codex_reviewer_rules(self):
