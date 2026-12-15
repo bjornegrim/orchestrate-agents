@@ -693,7 +693,7 @@ class SkillTests(unittest.TestCase):
     def test_skill_paths(self):
         paths = set(re.findall(r"\$\{CLAUDE_SKILL_DIR\}/([\w./-]+\.(?:md|sh))", self.text()))
         expected = {
-            "references/briefs.md", "references/gates.md", "references/local.md",
+            "references/briefs.md", "references/gates.md", "references/local.md", "references/principles.md",
             "scripts/snapshot.sh", "scripts/served-model.sh", "scripts/delegate.sh",
         }
         self.assertEqual(paths, expected)
@@ -703,7 +703,7 @@ class SkillTests(unittest.TestCase):
     def test_references_have_no_placeholders(self):
         # Claude Code substitutes variables in SKILL.md only.
         files = list((SKILL / "references").glob("*.md"))
-        self.assertEqual(len(files), 3)
+        self.assertEqual(len(files), 4)
         for path in files:
             self.assertNotIn("${CLAUDE_", path.read_text(encoding="utf-8"), path.name)
 
@@ -774,13 +774,85 @@ class SkillTests(unittest.TestCase):
         fields = re.findall(r"(?m)^(\w+):", template)
         self.assertEqual(fields, ["Goal", "Why", "Decided", "Freedom", "Files", "Traps", "Proof", "Risk"])
 
+    def principles(self):
+        path = SKILL / "references" / "principles.md"
+        self.assertTrue(path.is_file())
+        return path.read_text(encoding="utf-8")
+
+    def test_principles_stay_small(self):
+        # Read on every delegating job, so its size is paid each time.
+        self.assertLessEqual(len(self.principles()), 1600)
+
+    def test_principles_triggers(self):
+        text = self.principles()
+        triggers = (
+            "Run `git log --oneline -20 -- <files>` per part. Two or more fixes of the same behaviour in those 20 commits",
+            "changes how a value or rule is computed or shown",
+            "The task itself adds a state, mode or variant",
+            "Never refactor existing code for this",
+            "reads new external input, or fixes a check of it",
+            "Sync, background writes, import, deletion, migration or backup",
+            "A sweep or bulk edit",
+            "A measured number",
+        )
+        for trigger in triggers:
+            self.assertIn(trigger, text)
+        instructions = (
+            "under Traps", "first Proof step",
+            "list in Files", "as may only read unless the Goal covers them",
+            "Existing flags: keep that pattern and list under Traps every place that branches on them",
+            "union variant with an exhaustive default",
+            "parse and normalise it once where it enters",
+            "In TypeScript: `unknown`, and no `as` before validation", "(In TypeScript: `never`)",
+            "runs twice", "dedupe key", "rerunnable check script", "what limits it", "noise floor",
+        )
+        for instruction in instructions:
+            self.assertIn(instruction, text)
+        # The skill is language-agnostic: TypeScript terms only behind their label.
+        for line in text.splitlines():
+            if re.search(r"`(never|unknown|as)`", line):
+                self.assertIn("In TypeScript: ", line)
+                self.assertNotRegex(line.split("In TypeScript: ", 1)[0], r"`(never|unknown|as)`")
+
+    def test_principles_limits(self):
+        intro = self.principles().split("\n- ", 1)[0]
+        self.assertIn("only when its trigger fits the part", intro)
+        self.assertIn("at most 3 per brief", intro)
+        self.assertIn("None when none fits", intro)
+        self.assertIn("Never in the Quick lane", intro)
+        self.assertIn("under Files, Traps or Proof", intro)
+
+    def test_principles_are_read_when_delegating(self):
+        build = self.text().split("## 5. Build", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("Before the first delegation read `${CLAUDE_SKILL_DIR}/references/briefs.md` and `${CLAUDE_SKILL_DIR}/references/principles.md`.", build)
+        quick = self.text().split("### Quick lane", 1)[1].split("\n## ", 1)[0]
+        self.assertNotIn("principles", quick)
+        briefs = (SKILL / "references" / "briefs.md").read_text(encoding="utf-8")
+        self.assertIn("When you write Files, Traps and Proof, apply references/principles.md", briefs)
+        self.assertIn("under Files, Traps or Proof", briefs)
+
+    def test_reviewers_read_other_places_that_show_the_behaviour(self):
+        for name in ("opus-reviewer", "opus-reviewer-deep"):
+            line = (CLAUDE / "agents" / f"{name}.md").read_text(encoding="utf-8").splitlines()[12]
+            self.assertIn("export", line, name)
+            self.assertIn("user-facing text", line, name)
+            self.assertIn("shown" if name.endswith("deep") else "other screens", line, name)
+
+    def test_gate3_premise_is_a_hypothesis(self):
+        gates = (SKILL / "references" / "gates.md").read_text(encoding="utf-8")
+        gate = gates.split("## Gate 3: deadlock", 1)[1].split("\n## ", 1)[0]
+        fields = re.findall(r"(?m)^(\w[\w ]*):", gate.split("```")[1])
+        self.assertEqual(fields[fields.index("Attempts") + 1], "Premise")
+        self.assertIn('Premise: <the assumption the failed attempts share, marked as a hypothesis, or "none">', gate)
+        self.assertIn("Leave out your theory of the cause, or mark it as a guess.", gate)
+
 
 class PackageTests(unittest.TestCase):
     def test_versions(self):
         def version(path):
             return json.loads((ROOT / "plugins" / path).read_text(encoding="utf-8"))["version"]
 
-        self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.3.1")
+        self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.4.0")
         self.assertEqual(version("orchestrate-codex/.codex-plugin/plugin.json"), "1.2.0")
 
     def test_codex_reviewer_rules(self):

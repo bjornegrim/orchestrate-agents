@@ -57,6 +57,7 @@ Gate: 3, deadlock
 Request: <the user's words, verbatim>
 Symptom: <what happens, and what should happen>
 Attempts: <what was tried and what each produced>
+Premise: <the assumption the failed attempts share, marked as a hypothesis, or "none">
 Raw errors: <verbatim>
 Project rules: <quoted, or "none">
 Read: <file paths>

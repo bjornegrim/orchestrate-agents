@@ -84,7 +84,7 @@ Done when the verdict is `Run` or the user has decided, or when no trigger appli
 
 ## 5. Build
 
-- Before the first delegation read `${CLAUDE_SKILL_DIR}/references/briefs.md`.
+- Before the first delegation read `${CLAUDE_SKILL_DIR}/references/briefs.md` and `${CLAUDE_SKILL_DIR}/references/principles.md`.
 - Before every wait, tell the user in one line who is doing what and roughly how long it takes, because silence looks like a hang.
 - Start independent agents in one message. At most five writers at once, fewer if the user's rules say so, and never two in one file. Use a worktree only when the repository has commits, `worktree.baseRef` is `"head"` and the part needs no uncommitted changes, or it starts from stale code. Bring its changes back uncommitted, new files included.
 - An agent stopped at its turn limit is resumed with SendMessage, because a new one has lost the context.

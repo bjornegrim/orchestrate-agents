@@ -4,7 +4,7 @@ One entry point for coding work. A strong main session works out what you want, 
 
 There are two editions:
 
-- **Claude Code (2.3.1)** is built for Claude Max: seven agents, three Fable gates, and an optional local model.
+- **Claude Code (2.4.0)** is built for Claude Max: seven agents, three Fable gates, and an optional local model.
 - **Codex (1.2)** is lean, for the smaller plans: three agents and no gates.
 
 ## Claude Code
@@ -111,6 +111,8 @@ Traps:    what can go wrong, and the rules that apply
 Proof:    command, and the case that fails before and passes after
 Risk:     low | high
 ```
+
+`references/principles.md` in the skill holds six short principles, each a trigger and an instruction: test a premise that recent fixes share, list every other place that shows a changed value, add a new state in the pattern the existing states use, parse external input once at the boundary, plan for reruns and two writers, and prove sweeps and measurements. The orchestrator reads it with the brief guide and copies at most three that fit into a brief, under Files, Traps or Proof. The Quick lane never gets them.
 
 ### Changing the set
 

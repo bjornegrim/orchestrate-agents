@@ -22,6 +22,7 @@ Risk:     low | high
 - Specialists get the outcome, the limits and the reasons. Leave the method to them. Workers and scouts get narrower scope and concrete cases.
 - If the project commits or publishes automatically, say in Traps that you do it after review. Agents read those project rules too and would otherwise follow them.
 - Give each prohibition its reason and its exception. A bare "never" is followed past the point where it makes sense.
+- When you write Files, Traps and Proof, apply references/principles.md: only the principles whose trigger fits the part, under Files, Traps or Proof.
 
 ## Worker
 
