@@ -853,7 +853,28 @@ class PackageTests(unittest.TestCase):
             return json.loads((ROOT / "plugins" / path).read_text(encoding="utf-8"))["version"]
 
         self.assertEqual(version("orchestrate-claude/.claude-plugin/plugin.json"), "2.4.0")
-        self.assertEqual(version("orchestrate-codex/.codex-plugin/plugin.json"), "1.2.0")
+        self.assertEqual(version("orchestrate-codex/.codex-plugin/plugin.json"), "1.3.0")
+
+    def test_codex_principles(self):
+        codex = ROOT / "plugins" / "orchestrate-codex" / "skills" / "orchestrate"
+        path = codex / "references" / "principles.md"
+        self.assertTrue(path.is_file())
+        text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+        claude = (SKILL / "references" / "principles.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+        # One wording for both editions, so they cannot drift.
+        bullets = lambda t: [line for line in t.splitlines() if line.startswith("- **")]
+        self.assertEqual(len(bullets(claude)), 6)
+        self.assertEqual(bullets(text), bullets(claude))
+        self.assertEqual(text.split("\n- **", 1)[1], claude.split("\n- **", 1)[1])
+        intro = lambda t: t.split("\n- **", 1)[0]
+        self.assertEqual(intro(text), intro(claude).replace("Never in the Quick lane.", "Inline work gets them only in its review brief."))
+        self.assertNotEqual(intro(text), intro(claude))
+        # Codex reads it on every delegating job; its intro is 23 characters longer than Claude's.
+        self.assertLessEqual(len(text), 1650)
+        self.assertNotIn("${", text)
+        brief = (codex / "SKILL.md").read_text(encoding="utf-8").split("## 2. Write the brief", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("`references/principles.md`", brief)
+        self.assertIn("at most 3", brief)
 
     def test_codex_reviewer_rules(self):
         text = (ROOT / "plugins" / "orchestrate-codex" / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
@@ -876,6 +897,15 @@ class PackageTests(unittest.TestCase):
             "sol_worker": ("gpt-6.2-sol", "medium"),
             "astra_reviewer": ("gpt-6.3-astra", "high"),
         })
+
+    def test_codex_reviewer_reads_other_places_that_show_the_behaviour(self):
+        path = ROOT / "plugins" / "orchestrate-codex" / "agents" / "astra-reviewer.toml"
+        work = tomllib.loads(path.read_text(encoding="utf-8"))["developer_instructions"]
+        step = next(line for line in work.splitlines() if line.startswith("2. "))
+        self.assertIn("exports", step)
+        self.assertIn("user-facing text", step)
+        attack = next(line for line in work.splitlines() if line.startswith("4. "))
+        self.assertIn("old saved data, a step run twice or stopped halfway", attack)
 
     def test_codex_triggers_survive_truncation(self):
         # With many skills installed, Codex cuts each description to about 110 characters.

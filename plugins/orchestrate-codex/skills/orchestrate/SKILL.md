@@ -40,6 +40,8 @@ Proof:    command, and for a behaviour change the case that fails before and pas
 Risk:     low | high
 ```
 
+Before the first brief, read `references/principles.md` next to this file. Copy at most 3 principles whose trigger fits the part, one line each, under Files, Traps or Proof.
+
 Keep the field names in English and write the content in the user's language. High risk means money, saved data or schema, migration, auth, security, secrets, or publishing any of these.
 
 Two writers never touch the same file: run them one after another. Use a git worktree only when the repository has commits, the worktree starts from the current HEAD and the part does not need uncommitted changes. Otherwise it starts from stale code.

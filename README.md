@@ -5,7 +5,7 @@ One entry point for coding work. A strong main session works out what you want, 
 There are two editions:
 
 - **Claude Code (2.4.0)** is built for Claude Max: seven agents, three Fable gates, and an optional local model.
-- **Codex (1.2)** is lean, for the smaller plans: three agents and no gates.
+- **Codex (1.3)** is lean, for the smaller plans: three agents and no gates.
 
 ## Claude Code
 
@@ -146,6 +146,8 @@ Restart Codex and say "orchestrate: ...".
 | Scout | `luna_scout` | GPT-6 Luna | low |
 | Worker | `sol_worker` | GPT-6.2 Sol | medium |
 | Reviewer | `astra_reviewer` | GPT-6.3 Astra | high |
+
+`skills/orchestrate/references/principles.md` holds the same six principles as the Claude edition, and the orchestrator copies at most three that fit into a brief. `astra_reviewer` also reads other screens, exports and user-facing text that describe the changed behaviour.
 
 Run the main session on GPT-6.3 Astra too: the orchestrator plans and judges.
 
